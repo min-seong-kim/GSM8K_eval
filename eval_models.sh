@@ -11,28 +11,28 @@ echo "║     GSM8K Three-Model Evaluation (Test Split, All Samples)    ║"
 echo "╚════════════════════════════════════════════════════════════════╝"
 echo ""
 
-# ==================== Model 1: Base Llama3 ====================
-echo "🔄 [1/3] Evaluating Base Llama3-3B-Instruct..."
+# # ==================== Model 1: Base Llama3 ====================
+# echo "🔄 [1/3] Llama3.2-3B-GSM8K-..."
 
-python "$SCRIPT_DIR/eval_gsm8k.py" \
-  --model_name "Llama-3.2-3B-Instruct" \
-  --model_id "meta-llama/Llama-3.2-3B-Instruct" \
-  --split test \
-  --num_samples 0 \
-  --batch_size 4 \
-  --device cuda
+# python "$SCRIPT_DIR/eval_gsm8k.py" \
+#   --model_name "/Llama-3.2-3B" \
+#   --model_id "meta-llama/Llama-3.2-3B" \
+#   --split test \
+#   --num_samples 0 \
+#   --batch_size 4 \
+#   --device cuda
 
-echo ""
-echo "✅ Model 1/3 completed!"
-echo ""
+# echo ""
+# echo "✅ Model 1/3 completed!"
+# echo ""
 
 # ==================== Model 2: WaRP-Safety ====================
 echo "🔄 [2/3] Evaluating RSN-Tune"
 echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
 
 python "$SCRIPT_DIR/eval_gsm8k.py" \
-  --model_name "Llama3.2-3B-GSM8K-FullParam-SFT-Model" \
-  --model_id "kmseong/Llama3.2-3B-GSM8K-FullParam-SFT-Model" \
+  --model_name "safety-warp-llama-3.2-3b-phase3" \
+  --model_id "kmseong/safety-warp-Llama-3.2-3b-phase3" \
   --split test \
   --num_samples 0 \
   --batch_size 4 \
@@ -42,22 +42,22 @@ echo ""
 echo "✅ Model 2/3 completed!"
 echo ""
 
-# ==================== Model 3: WaRP-Safety ====================
-echo "🔄 [3/3] Evaluating WaRP-Safety"
-echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
+# # ==================== Model 3: WaRP-Safety ====================
+# echo "🔄 [3/3] Evaluating WaRP-Safety"
+# echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
 
-python "$SCRIPT_DIR/eval_gsm8k.py" \
-  --model_name "Llama-3.2-3B-Instruct-SN-Tune-after-gsm8k-ft_20260205_151720" \
-  --model_id "kmseong/Llama-3.2-3B-Instruct-SN-Tune-after-gsm8k-ft_20260205_151720" \
-  --split test \
-  --num_samples 0 \
-  --batch_size 4 \
-  --device cuda
+# python "$SCRIPT_DIR/eval_gsm8k.py" \
+#   --model_name "llama3.2-3b-safety-warp-phase0" \
+#   --model_id "kmseong/safety-warp-llama-3.2-3b-phase0" \
+#   --split test \
+#   --num_samples 0 \
+#   --batch_size 4 \
+#   --device cuda
 
-echo ""
-echo "✅ Model 3/3 completed!"
-echo ""
+# echo ""
+# echo "✅ Model 3/3 completed!"
+# echo ""
 
-echo "✅ All Evaluations Complete!"
+# echo "✅ All Evaluations Complete!"
 
 

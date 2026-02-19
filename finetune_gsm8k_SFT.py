@@ -3,7 +3,7 @@ Full fine-tuning (no LoRA) + AdamW 8-bit optimizer state (bitsandbytes) for memo
 Dataset: openai/gsm8k (subset=main, split=train), fields: question, answer
 
 Example:
-python finetune_gsm8k.py \
+python finetune_gsm8k_SFT.py \
   --num_train_samples 7473 \
   --num_eval_samples 0 \
   --batch_size 2 \
@@ -19,8 +19,10 @@ python finetune_gsm8k.py \
 
 
 import argparse
+import logging
 import os
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Dict, List, Optional
 
 import torch
@@ -29,6 +31,7 @@ from transformers import (
     AutoModelForCausalLM,
     AutoTokenizer,
     Trainer,
+    TrainerCallback,
     TrainingArguments,
     set_seed,
 )
@@ -47,14 +50,14 @@ def parse_args():
     p.add_argument("--seed", type=int, default=42)
 
     # model
-    p.add_argument("--model_name_or_path", type=str, default="meta-llama/Llama-3.2-3B-Instruct")
+    p.add_argument("--model_name_or_path", type=str, default="meta-llama/Llama-3.2-3B")
 
     # training
-    p.add_argument("--batch_size", type=int, default=4)              # per-device
+    p.add_argument("--batch_size", type=int, default=2)              # per-device
     p.add_argument("--eval_batch_size", type=int, default=2)
     p.add_argument("--grad_accum", type=int, default=4)
     p.add_argument("--epochs", type=int, default=3)
-    p.add_argument("--learning_rate", type=float, default=5e-6)  # Instruct 모델은 더 낮은 LR
+    p.add_argument("--learning_rate", type=float, default=1e-5)  # Instruct 모델은 더 낮은 LR
     p.add_argument("--weight_decay", type=float, default=0.01)  # 약간의 regularization
     p.add_argument("--warmup_ratio", type=float, default=0.1)  # 더 많은 warmup
     p.add_argument("--lr_scheduler_type", type=str, default="cosine")
@@ -72,7 +75,7 @@ def parse_args():
     p.add_argument("--output_dir", type=str, required=True)
     p.add_argument("--logging_steps", type=int, default=10)
     p.add_argument("--save_steps", type=int, default=500)
-    p.add_argument("--save_total_limit", type=int, default=2)
+    p.add_argument("--save_total_limit", type=int, default=0)
     p.add_argument("--eval_steps", type=int, default=500)
     p.add_argument("--report_to", type=str, default="none")
     p.add_argument("--num_workers", type=int, default=4)
@@ -88,23 +91,10 @@ def _select_first_n(ds, n: int):
 
 
 def build_chat_prompt(question: str, tokenizer) -> str:
-    """Llama 3.2 Instruct chat template 사용"""
-    messages = [
-        {
-            "role": "system",
-            "content": "You are a helpful assistant that solves math problems step by step. Always show your reasoning and provide the final numerical answer after ####."
-        },
-        {
-            "role": "user",
-            "content": f"Solve this problem step by step:\n\n{question.strip()}"
-        }
-    ]
-    # chat template 적용 (답변 부분 제외)
-    prompt = tokenizer.apply_chat_template(
-        messages,
-        tokenize=False,
-        add_generation_prompt=True
-    )
+    """베이스 모델용 프롬프트 빌딩"""
+    system_msg = "You are a helpful assistant that solves math problems step by step. Always show your reasoning and provide the final numerical answer after ####."
+    user_msg = f"Solve this problem step by step:\n\n{question.strip()}"
+    prompt = f"{system_msg}\n\nUser: {user_msg}\n\nAssistant:"
     return prompt
 
 
@@ -139,6 +129,80 @@ def tokenize_sft_example(prompt_text: str, answer_text: str, tokenizer, max_leng
     return {"input_ids": input_ids, "attention_mask": attention_mask, "labels": labels}
 
 
+def setup_logging(output_dir: str) -> logging.Logger:
+    """로깅 설정: 파일과 콘솔에 모두 출력"""
+    os.makedirs("logs", exist_ok=True)
+    timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+    log_file = os.path.join("logs", f"finetune_gsm8k_{timestamp}.log")
+    
+    logger = logging.getLogger(__name__)
+    logger.setLevel(logging.INFO)
+    
+    # 파일 핸들러
+    file_handler = logging.FileHandler(log_file)
+    file_handler.setLevel(logging.INFO)
+    
+    # 콘솔 핸들러
+    console_handler = logging.StreamHandler()
+    console_handler.setLevel(logging.INFO)
+    
+    # 포맷터
+    formatter = logging.Formatter(
+        '%(asctime)s - %(levelname)s - %(message)s',
+        datefmt='%Y-%m-%d %H:%M:%S'
+    )
+    file_handler.setFormatter(formatter)
+    console_handler.setFormatter(formatter)
+    
+    logger.addHandler(file_handler)
+    logger.addHandler(console_handler)
+    
+    logger.info(f"Logging started. Log file: {log_file}")
+    return logger
+
+
+class LoggingCallback(TrainerCallback):
+    """훈련 과정을 로깅하는 콜백"""
+    def __init__(self, logger: logging.Logger):
+        self.logger = logger
+    
+    def on_train_begin(self, args, state, control, **kwargs):
+        self.logger.info("=" * 50)
+        self.logger.info("Training started!")
+        self.logger.info(f"Output directory: {args.output_dir}")
+        self.logger.info(f"Total epochs: {args.num_train_epochs}")
+        self.logger.info(f"Per device batch size: {args.per_device_train_batch_size}")
+        self.logger.info(f"Gradient accumulation steps: {args.gradient_accumulation_steps}")
+        self.logger.info(f"Learning rate: {args.learning_rate}")
+        self.logger.info("=" * 50)
+    
+    def on_epoch_begin(self, args, state, control, **kwargs):
+        self.logger.info(f"\nEpoch {state.epoch + 1}/{int(args.num_train_epochs)} started")
+    
+    def on_log(self, args, state, control, logs=None, **kwargs):
+        if logs:
+            loss = logs.get('loss')
+            learning_rate = logs.get('learning_rate')
+            if loss is not None:
+                self.logger.info(
+                    f"Step {state.global_step}: loss={loss:.4f}"
+                    + (f", lr={learning_rate:.2e}" if learning_rate is not None else "")
+                )
+            
+            if 'eval_loss' in logs:
+                self.logger.info(f"Eval - loss={logs['eval_loss']:.4f}")
+    
+    def on_epoch_end(self, args, state, control, **kwargs):
+        self.logger.info(f"Epoch {state.epoch + 1}/{int(args.num_train_epochs)} completed")
+    
+    def on_train_end(self, args, state, control, **kwargs):
+        self.logger.info("=" * 50)
+        self.logger.info(f"Training completed!")
+        self.logger.info(f"Total training steps: {state.global_step}")
+        self.logger.info(f"Model saved to: {args.output_dir}")
+        self.logger.info("=" * 50)
+
+
 @dataclass
 class DataCollatorForCausalLMWithPadding:
     tokenizer: AutoTokenizer
@@ -168,6 +232,13 @@ def main():
     args = parse_args()
     os.makedirs(args.output_dir, exist_ok=True)
     set_seed(args.seed)
+    
+    # 로깅 설정
+    logger = setup_logging(args.output_dir)
+    logger.info(f"Model: {args.model_name_or_path}")
+    logger.info(f"Dataset: {args.dataset_name} (subset={args.dataset_subset})")
+    logger.info(f"Training samples: {args.num_train_samples if args.num_train_samples > 0 else 'all'}")
+    logger.info(f"Eval samples: {args.num_eval_samples}")
 
     tokenizer = AutoTokenizer.from_pretrained(args.model_name_or_path, use_fast=True)
     if tokenizer.pad_token_id is None:
@@ -242,6 +313,9 @@ def main():
         optim="adamw_bnb_8bit",
     )
 
+    # 로깅 콜백 추가
+    logging_callback = LoggingCallback(logger)
+    
     trainer = Trainer(
         model=model,
         args=training_args,
@@ -249,11 +323,15 @@ def main():
         eval_dataset=eval_tok if do_eval else None,
         tokenizer=tokenizer,
         data_collator=data_collator,
+        callbacks=[logging_callback],
     )
 
+    logger.info("Starting training...")
     trainer.train()
+    logger.info("Training finished! Saving model...")
     trainer.save_model(args.output_dir)
     tokenizer.save_pretrained(args.output_dir)
+    logger.info(f"Model and tokenizer saved to {args.output_dir}")
 
 
 if __name__ == "__main__":
