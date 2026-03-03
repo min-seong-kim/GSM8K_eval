@@ -6,8 +6,8 @@ GSM8K 데이터셋으로 전체 파라미터 파인튜닝된 모델을 HuggingFa
 
 Usage:
 python upload_gsm8k_fullparams_model.py \
-  --model_path /home/gokms0509/GSM/gsm8k_llama3_plain_fullft \
-  --hf_model_id kmseong/Llama3.2-3B-gsm8k-fullft \
+  --model_path /home/gokms0509/GSM/gsm8k_llama32_3b_fullft \
+  --hf_model_id kmseong/Llama3.2-3B-gsm8k-fullft-like-sn \
   --hf_token 
   
 """
